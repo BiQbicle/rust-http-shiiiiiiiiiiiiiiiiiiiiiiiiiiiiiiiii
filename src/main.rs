@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 #[allow(dead_code)]
 enum ApiError {
@@ -10,8 +10,7 @@ enum ApiError {
     NotFound,
     InvalidInput(String),
 }
-use serde::{Deserialize, Serialize};
-use sqlx::{SqlitePool, pool};
+use sqlx::SqlitePool;
 
 use models::{Book, NewBook};
 
@@ -33,7 +32,6 @@ async fn list_books(State(pool): State<SqlitePool>) -> Result<Json<Vec<Book>>, S
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
-
 async fn create_books(
     State(pool): State<SqlitePool>,
     Json(input): Json<NewBook>,
@@ -48,6 +46,22 @@ async fn create_books(
 
     match result {
         Ok(book) => Ok((StatusCode::CREATED, Json(book))),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn delete_book(
+    Path(id): Path<i64>,
+    State(pool): State<SqlitePool>,
+) -> Result<StatusCode, StatusCode> {
+    let result = sqlx::query("DELETE FROM books WHERE id = ?")
+        .bind(id)
+        .execute(&pool)
+        .await;
+
+    match result {
+        Ok(deleted) if deleted.rows_affected() > 0 => Ok(StatusCode::NO_CONTENT),
+        Ok(_) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -85,6 +99,7 @@ async fn main() {
         .route("/divide/{a}/{b}", get(divide))
         .route("/shout", post(shout))
         .route("/books", get(list_books).post(create_books))
+        .route("/books/{id}", delete(delete_book))
         .with_state(pool);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
