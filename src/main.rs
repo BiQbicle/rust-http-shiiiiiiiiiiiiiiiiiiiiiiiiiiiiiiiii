@@ -66,6 +66,27 @@ async fn delete_book(
     }
 }
 
+async fn update_book(
+    State(pool): State<SqlitePool>,
+    Path(id): Path<i64>,
+    Json(input): Json<NewBook>,
+) -> Result<Json<Book>, StatusCode> {
+    let result = sqlx::query_as::<_, Book>(
+        "UPDATE books SET title = ?, author = ? WHERE id = ? RETURNING id, title, author",
+    )
+    .bind(input.title)
+    .bind(input.author)
+    .bind(id)
+    .fetch_optional(&pool)
+    .await;
+
+    match result {
+        Ok(Some(book)) => Ok(Json(book)),
+        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
 async fn add(Path((a, b)): Path<(i64, i64)>) -> String {
     format!("{a} + {b} = {}", a + b)
 }
@@ -99,7 +120,7 @@ async fn main() {
         .route("/divide/{a}/{b}", get(divide))
         .route("/shout", post(shout))
         .route("/books", get(list_books).post(create_books))
-        .route("/books/{id}", delete(delete_book))
+        .route("/books/{id}", delete(delete_book).put(update_book))
         .with_state(pool);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
